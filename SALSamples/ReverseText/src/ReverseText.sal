@@ -2,22 +2,28 @@
  *  Sample that reverses a user-specified text string.
  */
 
-#include <SALLib.salinc>;
+ using ScreenIO;
 .entry Main;
 .org $2000;
 
-char Greeting[] = "SAMPLE: REVERSE-TEXT\r  REVERSES A USER-PROVIDED\r  TEXT STRING.";
-char InputPrompt[] = "\rENTER TEXT TO REVERSE\r: ";
-char OutputMarkerStart[] = "==> ";
-char OutputMarkerEnd[] = " <==";
-char ExitMsg[] = "BYE!";
-InputBufferHeader BufHeader;
-char Buffer[128];
+char[] Greeting = "SAMPLE: REVERSE-TEXT\r  REVERSES A USER-PROVIDED\r  TEXT STRING.";
+char[] InputPrompt = "\rENTER TEXT TO REVERSE\r: ";
+char[] OutputMarkerStart = "==> ";
+char[] OutputMarkerEnd = " <==";
+char[] ExitMsg = "BYE!";
 
-export void Main()
+// The input buffer to contain the string to reverse.
+InputBuffer Buffer = char[20];
+
+proc Main() preserve(dp)
 {
-    BufHeader.MaxLength = d = 128;
     Console.WriteLine(x --> Greeting);
+ 
+    Console.ReadChar();
+    Screen.SetDisplayBufferAddress(d = $0C00);
+    //CycleColorsSG4();
+    CycleColorsSG8();
+    Console.ReadChar();
 
     repeat
     {
@@ -25,7 +31,7 @@ export void Main()
         Console.WriteString(x --> InputPrompt);
 
         // Wait for a line of input (or Break).
-        Console.ReadLine(x --> BufHeader);
+        Console.ReadLine(x --> Buffer);
         b = a;
         Console.WriteChar(a = Char.CR);
 
@@ -36,12 +42,12 @@ export void Main()
         }
 
         // If at least one character was entered...
-        if (cc.notzero(y = BufHeader.CurrentLength))
+        if (cc.notzero(y = Buffer.CurrentLength))
         {
             // Write the text in the form: "==> <reversed-text> <=="
             Console.WriteString(x --> OutputMarkerStart);
 
-            x --> Buffer[y];
+            x --> Buffer.CharData[y];
             do
             {
                 Console.WriteChar(a = [--x]);
@@ -52,4 +58,97 @@ export void Main()
     } until (break);
 
     Console.WriteLine(x --> ExitMsg);
+}
+
+proc CycleColorsSG4()
+{
+    Screen.SetCoCoDisplayMode(a = DisplayMode.Mode_AlphaSG4);
+    FillScreenSG4(a = SGColor.Blue);
+    FillScreenSG4(a = SGColor.Red);
+    FillScreenSG4(a = SGColor.Yellow);
+    FillScreenSG4(a = SGColor.Magenta);
+    FillScreenSG4(a = SGColor.BuffWhite);
+    FillScreenSG4(a = SGColor.Cyan);
+    FillScreenSG4(a = SGColor.Orange);
+    FillScreenSG4(a = SGColor.Green);
+    FillScreenSG4(a = SGColor.Blue);
+    FillScreenSG4(a = SGColor.Red);
+    FillScreenSG4(a = SGColor.Yellow);
+    FillScreenSG4(a = SGColor.Magenta);
+    FillScreenSG4(a = SGColor.BuffWhite);
+    FillScreenSG4(a = SGColor.Cyan);
+    FillScreenSG4(a = SGColor.Orange);
+    FillScreenSG4(a = SGColor.Green);
+}
+
+proc FillScreenSG4(byte a) preserve(dp)
+{
+    dp = a;
+    for (b = 0; b < 32; b++)
+    {
+        for (a = 0; a < 64; a++) preserve(a,b)
+        {
+            //Screen.SG4SetPixel(^^(a, b, dp));
+            Screen.SG4SetPixel_Fast(^^(dp));
+        }
+    }
+}
+
+proc CycleColorsSG8()
+{
+    Screen.SetCoCoDisplayMode(a = DisplayMode.Mode_AlphaSG8);
+    FillScreenSG8(a = SGColor.Blue);
+    FillScreenSG8(a = SGColor.Red);
+    FillScreenSG8(a = SGColor.Yellow);
+    FillScreenSG8(a = SGColor.Magenta);
+    FillScreenSG8(a = SGColor.BuffWhite);
+    FillScreenSG8(a = SGColor.Cyan);
+    FillScreenSG8(a = SGColor.Orange);
+    FillScreenSG8(a = SGColor.Green);
+    FillScreenSG8(a = SGColor.Blue);
+    FillScreenSG8(a = SGColor.Red);
+    FillScreenSG8(a = SGColor.Yellow);
+    FillScreenSG8(a = SGColor.Magenta);
+    FillScreenSG8(a = SGColor.BuffWhite);
+    FillScreenSG8(a = SGColor.Cyan);
+    FillScreenSG8(a = SGColor.Orange);
+    FillScreenSG8(a = SGColor.Green);
+
+    /*
+    a = $9F;
+    for (x = $0400; x < $0C00; x++)
+    {
+        [x] = a;
+        for (y = 0; y < 100; y++) {}
+    }
+    */
+
+    a = 'X';
+    [$0C00] = a;
+    [$0C01] = a;
+    [$0C21] = a;
+    [$0C02] = a;
+    [$0C22] = a;
+    [$0C42] = a;
+    [$0C03] = a;
+    [$0C23] = a;
+    [$0C43] = a;
+    [$0C63] = a;
+    [$0C04] = a;
+    [$0C24] = a;
+    [$0C44] = a;
+    [$0C64] = a;
+    [$0C84] = a;
+}
+
+proc FillScreenSG8(byte a) preserve(dp)
+{
+    dp = a;
+    for (b = 0; b < 64; b++)
+    {
+        for (a = 0; a < 64; a++) preserve(a,b)
+        {
+            Screen.SG8SetPixel_Fast(^^(dp));
+        }
+    }
 }

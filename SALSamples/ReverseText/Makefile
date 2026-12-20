@@ -51,8 +51,8 @@ OBJDIR = $(ProjectDir)obj
 #Easy building.
 #
 all: $(OBJDIR)\ReverseText.bin
-$(OBJDIR)\ReverseText.bin:
-    "$(SAL)" translate -al -usesallib -od=$(OBJDIR) src\ReverseText.sal
+$(OBJDIR)\ReverseText.bin: src\ReverseText.sal src\ScreenIO.sal
+    "$(SAL)" translate -al -usesallib -od=$(OBJDIR) src\ReverseText.sal src\ScreenIO.sal
 
 # Manual building.
 #

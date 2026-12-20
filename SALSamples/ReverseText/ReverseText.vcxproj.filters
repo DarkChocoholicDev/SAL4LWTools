@@ -19,5 +19,8 @@
     <None Include="src\ReverseText.sal">
       <Filter>Source Files</Filter>
     </None>
+    <None Include="src\ScreenIO.sal">
+      <Filter>Source Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

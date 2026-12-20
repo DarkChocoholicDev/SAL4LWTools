@@ -1,0 +1,352 @@
+/*
+ *  Screen I/O library.
+ */
+
+namespace ScreenIO;
+
+namespace IOPorts
+{
+    // Video I/O address constants for disabling individual bits of the video display offset.
+    byte ClearSAMVidOffset_0200 at $FFC6;
+    byte ClearSAMVidOffset_0400 at $FFC8;
+    byte ClearSAMVidOffset_0800 at $FFCA;
+    byte ClearSAMVidOffset_1000 at $FFCC;
+
+    // Video I/O address constants for enabling individual bits of the video display offset.
+    byte SetSAMVidOffset_0200 at $FFC7;
+    byte SetSAMVidOffset_0400 at $FFC9;
+    byte SetSAMVidOffset_0800 at $FFCB;
+    byte SetSAMVidOffset_1000 at $FFCD;
+
+    // Video I/O address constants for text/graphics mode settings.
+    byte AVControl at $FF22;
+    byte ClearSAM_V0 at $FFC0;
+    byte ClearSAM_V1 at $FFC2;
+    byte ClearSAM_V2 at $FFC4;
+    byte SetSAM_V0 at $FFC1;
+    byte SetSAM_V1 at $FFC3;
+    byte SetSAM_V2 at $FFC5;
+}
+
+// Video Display Generator (VDG) mode constants. (CoCo 1/2 mode.)
+enum DisplayMode
+{
+    // Bits 7-3 = VDG mode, bits 2-0 = SAM video memory configuration.
+    Mode_AlphaSG4   = %00000000,   // Alphanumeric mode with SG4 semigraphics support
+    Mode_AlphaSG8   = %00000010,   // Alphanumeric mode with SG4 semigraphics support
+    //Mode_AlphaSG8   = %00000000,   // Alphanumeric mode with SG4 semigraphics support
+    Mode_1C_Set0    = %10000001,   //  64 x 64,  4-color, Color Set 0 (green, yellow, blue, red)
+    Mode_1C_Set1    = %10001001,   //  64 x 64,  4-color, Color Set 1 (buff/white, cyan, magenta, orange)
+    Mode_1R_Set0    = %10010001,   // 128 x 64,  2-color, Color Set 0 (green, black)
+    Mode_1R_Set1    = %10011001,   // 128 x 64,  2-color, Color Set 1 (white, black)
+    Mode_2C_Set0    = %10100010,   // 128 x 64,  4-color, Color Set 0 (green, yellow, blue, red)
+    Mode_2C_Set1    = %10101010,   // 128 x 64,  4-color, Color Set 1 (buff/white, cyan, magenta, orange)
+    Mode_2R_Set0    = %10110011,   // 128 x 96,  2-color, Color Set 0 (green, black)
+    Mode_2R_Set1    = %10111011,   // 128 x 96,  2-color, Color Set 1 (white, black)
+    Mode_3C_Set0    = %11000100,   // 128 x 96,  4-color, Color Set 0 (green, yellow, blue, red)
+    Mode_3C_Set1    = %11001100,   // 128 x 96,  4-color, Color Set 1 (buff/white, cyan, magenta, orange)
+    Mode_3R_Set0    = %11010101,   // 128 x 192, 2-color, Color Set 0 (green, black)
+    Mode_3R_Set1    = %11011101,   // 128 x 192, 2-color, Color Set 1 (white, black)
+    Mode_6C_Set0    = %11100110,   // 128 x 192, 4-color, Color Set 0 (green, yellow, blue, red)
+    Mode_6C_Set1    = %11101110,   // 128 x 192, 4-color, Color Set 1 (buff/white, cyan, magenta, orange)
+    Mode_6R_Set0    = %11110110,   // 256 x 192, 2-color, Color Set 0 (green, black)
+    Mode_6R_Set1    = %11111110,   // 256 x 192, 2-color, Color Set 1 (white, black)
+};
+
+/*
+ *  Screen I/O library.
+ */
+struct Screen
+{
+    // The current display mode.
+    static DisplayMode CurrentDisplayMode;
+
+    // The starting address of display memory as mapped for the current mode.
+    static word DisplayBufferAddress = $0400;
+
+    // The current text color.
+    static byte CurrentTextColor;
+
+    // The current background color.
+    static byte CurrentBackgroundColor;
+
+    //
+    //  Switches to the specified video mode.
+    //
+    //  Input:  
+    //      A = video mode enumeration value (VideoMode).
+    //
+    //  Output:
+    //      (none)
+    //
+    static proc SetCoCoDisplayMode(DisplayMode a) preserve(d)
+    {
+        byte avModeBits;
+
+        // Set the display mode.
+        IOPorts.AVControl = a;
+
+        // Update the current display mode.
+        CurrentDisplayMode = a;
+
+        // Save the VDG mode and SAM memory settings.
+        b = a;
+
+        // Program the mode of the Video Display Generator (VDG).
+        // Bits 7-3 of the mode setting contain the actual mode bits.
+        a &= %11111000;
+        avModeBits = a;
+        a = IOPorts.AVControl & %00000111;
+        a |= avModeBits;
+        IOPorts.AVControl = a;
+
+        // Program the SAM V0/V1/V2 registers to map the necessary amount of memory for use by the VDG.
+        // Bits 2-0 of the mode setting contain the SAM programming bits.
+        if (cc.zero(b & %0000001)) IOPorts.ClearSAM_V0 = a; else IOPorts.SetSAM_V0 = a;
+        if (cc.zero(b & %0000010)) IOPorts.ClearSAM_V1 = a; else IOPorts.SetSAM_V1 = a;
+        if (cc.zero(b & %0000100)) IOPorts.ClearSAM_V2 = a; else IOPorts.SetSAM_V2 = a;
+
+        // If this is SG8:
+        if (b == DisplayMode.Mode_AlphaSG8)
+        {
+            // Set the CoCo 3's vertical scroll register to 8 to enable SG8.
+            [byte ptr $FF9C] = a = 8;
+        }
+        else
+        {
+            // Else disable that SG8 adjustment.
+            [byte ptr $FF9C] = a = 0;
+        }
+    }
+
+    private static proc UpdateSG4RowAddressTable()
+    {
+        // Update the SG4 row address table based on the current display buffer address.
+        x --> SG4Data.RowAddress;
+        for (a = 0; a < 2; a++)
+        {
+            for (b = 0; b < 16; b++) preserve(a,b)
+            {
+                [x+++] = a = a + DisplayBufferAddress.hi;
+            }
+        }
+    }
+
+    private static proc UpdateSG8RowAddressTable()
+    {
+        // Update the SG8 row address table based on the current display buffer address.
+        x --> SG8Data.RowAddress;
+        for (a = 0; a < 8; a++)
+        {
+            for (b = 0; b < 8; b++) preserve(a,b)
+            {
+                [x+++] = a = a + DisplayBufferAddress.hi;
+            }
+        }
+    }
+
+    /*
+     *  Sets the starting address of the display buffer.
+     *
+     *  Input:
+     *      d = starting address of the display buffer.
+     *
+     *  Output:
+     *      (none)
+     */
+    static proc SetDisplayBufferAddress(word d)
+    {
+        DisplayBufferAddress = d;
+        a >>= 1;
+
+        // Program the display buffer starting address based on the high-order bits of the address.
+        if (a & %00000001) IOPorts.SetSAMVidOffset_0200 = a; else IOPorts.ClearSAMVidOffset_0200 = a;
+        if (a & %00000010) IOPorts.SetSAMVidOffset_0400 = a; else IOPorts.ClearSAMVidOffset_0400 = a;
+        if (a & %00000100) IOPorts.SetSAMVidOffset_0800 = a; else IOPorts.ClearSAMVidOffset_0800 = a;
+        if (a & %00001000) IOPorts.SetSAMVidOffset_1000 = a; else IOPorts.ClearSAMVidOffset_1000 = a;
+
+        // Update the SG4 and SG8 pixel address tables.
+        UpdateSG4RowAddressTable();
+        UpdateSG8RowAddressTable();
+    }
+
+    static proc WriteHexWordAndWait(word x) preserve(d, dp)
+    {
+        dp = a = 0;
+        d = x;
+        Convert.ByteToHex();
+        Console.WriteChar();
+        Console.WriteChar(a = b);
+
+        d = x;
+        Convert.ByteToHex(a = b);
+        Console.WriteChar();
+        Console.WriteChar(a = b);
+
+        Console.WriteChar(a = ' ');
+        Console.ReadChar();
+    }
+
+    /*
+     *  Sets a pixel on the screen (assumed to be in SG4 mode).
+     *
+     *  Parameters:
+     *    pixelX - The x-coordinate of the pixel.
+     *    pixelY - The y-coordinate of the pixel.
+     *    color - The color of the pixel.
+     *
+     *  Clobbered: a,b,x,y
+     */
+    static proc SG4SetPixel(byte pixelX, byte pixelY, SGColor color)
+    {
+        byte displayValue;
+
+        // Calculate mask table offset based on odd/even values of pixelX and pixelY.
+        b = pixelY;
+        pixelX >>= 1;
+        b.rotcl(1); b &= %00000011;
+        y = d = b;
+
+        // Build the display byte.
+        //a = SG4BitMaskTable.PixelOrMask[y];
+        //displayValue = a = a | color | $80;
+
+        // Find the address of the display byte to modify.
+        b = pixelY >> 1;
+        a = 32; d = a * b;
+        //x = d;
+        //d = x += (b = pixelX);
+        b |= pixelX;
+        x = d += DisplayBufferAddress;
+
+        // Read the current display byte, mask out the pixel bits, and OR in the new pixel value.
+        a = cc.negative(a = [x]) ? a & $0F : 0;
+        //a |= displayValue;
+        [x] = a = a | SG4BitMaskTable.PixelOrMask[y] | color;
+    }
+
+    static proc SG4SetPixel_Fast(byte a, byte b, SGColor color)
+    {
+        // Look up the display address of the row.
+        x --> SG4Data.RowAddress;
+        b <<= 1;
+        x = x[b];
+        b >>= 1;
+
+        // Calculate and save the quadrant bit, with bit 7 set to indicate a pixel write.
+        y --> SG4Data.RowMask;
+        b = y[b];
+        y --> SGData.ColMask;
+        b &= y[a];
+
+        // Offset the address by the column index (adjusting for 2 pixels per byte).
+        a >>= 1;
+        x += signed(a);
+
+        // Read the current display byte, mask out the pixel bits, and OR in the new pixel value.
+        a = cc.negative(a = [x]) ? a & $0F : 0;
+        b |= color; color = b; a |= color;
+        [x] = a;
+    }
+
+    static proc SG8SetPixel_Fast(byte a, byte b, SGColor color)
+    {
+        // Look up the display address of the row.
+        x --> SG8Data.RowAddress;
+        b <<= 1;
+        x = x[b];
+        b >>= 1;
+
+        // Calculate and save the quadrant bit, with bit 7 set to indicate a pixel write.
+        y --> SGData.ColMask;
+        b = y[a];
+
+        // Offset the address by the column index (adjusting for 2 pixels per byte).
+        a >>= 1;
+        x += signed(a);
+
+        // Read the current display byte, mask out the pixel bits, and OR in the new pixel value.
+        a = cc.negative(a = [x]) ? a & $0F : 0;
+        b |= color; color = b; a |= color;
+        [x] = a;
+    }
+}
+
+enum SGColor
+{
+    Green =     %0_000_0000,
+    Yellow =    %0_001_0000,
+    Blue =      %0_010_0000,
+    Red =       %0_011_0000,
+    BuffWhite = %0_100_0000,
+    Cyan =      %0_101_0000,
+    Magenta =   %0_110_0000,
+    Orange =    %0_111_0000
+}
+
+raw SG4BitMaskTable
+{
+    byte[4] PixelOrMask = { %10001000, %10000100, %10000010, %10000001 };
+    byte[4] PixelAndMask = { %11110111, %11111011, %11111101, %11111110 };
+};
+
+private raw SGData
+{
+    byte[] ColMask = 
+    {
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+        %10001010, %10000101, %10001010, %10000101, %10001010, %10000101, %10001010, %10000101,
+    };
+};
+
+private raw SG4Data
+{
+    word[] RowAddress = 
+    { 
+        $0400, $0400, $0420, $0420, $0440, $0440, $0460, $0460,
+        $0480, $0480, $04A0, $04A0, $04C0, $04C0, $04E0, $04E0,
+        $0500, $0500, $0520, $0520, $0540, $0540, $0560, $0560,
+        $0580, $0580, $05A0, $05A0, $05C0, $05C0, $05E0, $05E0,
+    };
+
+    byte[] RowMask = 
+    {
+        %10001100, %10000011, %10001100, %10000011, %10001100, %10000011, %10001100, %10000011,
+        %10001100, %10000011, %10001100, %10000011, %10001100, %10000011, %10001100, %10000011,
+        %10001100, %10000011, %10001100, %10000011, %10001100, %10000011, %10001100, %10000011,
+        %10001100, %10000011, %10001100, %10000011, %10001100, %10000011, %10001100, %10000011,
+    };
+};
+
+private raw SG8Data
+{
+    word[] RowAddress = 
+    { 
+        $0400, $0420, $0440, $0460, $0480, $04A0, $04C0, $04E0,
+        $0500, $0520, $0540, $0560, $0580, $05A0, $05C0, $05E0,
+        $0600, $0620, $0640, $0660, $0680, $06A0, $06C0, $06E0,
+        $0700, $0720, $0740, $0760, $0780, $07A0, $07C0, $07E0,
+        $0800, $0820, $0840, $0860, $0880, $08A0, $08C0, $08E0,
+        $0900, $0920, $0940, $0960, $0980, $09A0, $09C0, $09E0,
+        $0A00, $0A20, $0A40, $0A60, $0A80, $0AA0, $0AC0, $0AE0,
+        $0B00, $0B20, $0B40, $0B60, $0B80, $0BA0, $0BC0, $0BE0,
+    };
+
+    byte[] RowMask = 
+    {
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+        %10001100, %10001100, %10000011, %10000011, %10001100, %10001100, %10000011, %10000011,
+    };
+};
