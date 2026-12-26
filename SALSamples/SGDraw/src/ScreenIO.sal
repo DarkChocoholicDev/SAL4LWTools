@@ -1,40 +1,19 @@
 /*
  *  Screen I/O library.
  */
+using System;
+using System.CoCo;
+using System.CoCo.IO;
 
 namespace ScreenIO;
 
-namespace IOPorts
-{
-    // Video I/O address constants for disabling individual bits of the video display offset.
-    byte ClearSAMVidOffset_0200 at $FFC6;
-    byte ClearSAMVidOffset_0400 at $FFC8;
-    byte ClearSAMVidOffset_0800 at $FFCA;
-    byte ClearSAMVidOffset_1000 at $FFCC;
-
-    // Video I/O address constants for enabling individual bits of the video display offset.
-    byte SetSAMVidOffset_0200 at $FFC7;
-    byte SetSAMVidOffset_0400 at $FFC9;
-    byte SetSAMVidOffset_0800 at $FFCB;
-    byte SetSAMVidOffset_1000 at $FFCD;
-
-    // Video I/O address constants for text/graphics mode settings.
-    byte AVControl at $FF22;
-    byte ClearSAM_V0 at $FFC0;
-    byte ClearSAM_V1 at $FFC2;
-    byte ClearSAM_V2 at $FFC4;
-    byte SetSAM_V0 at $FFC1;
-    byte SetSAM_V1 at $FFC3;
-    byte SetSAM_V2 at $FFC5;
-}
 
 // Video Display Generator (VDG) mode constants. (CoCo 1/2 mode.)
 enum DisplayMode
 {
     // Bits 7-3 = VDG mode, bits 2-0 = SAM video memory configuration.
     Mode_AlphaSG4   = %00000000,   // Alphanumeric mode with SG4 semigraphics support
-    Mode_AlphaSG8   = %00000010,   // Alphanumeric mode with SG4 semigraphics support
-    //Mode_AlphaSG8   = %00000000,   // Alphanumeric mode with SG4 semigraphics support
+    Mode_AlphaSG8   = %00000010,   // Alphanumeric mode with SG8 semigraphics support
     Mode_1C_Set0    = %10000001,   //  64 x 64,  4-color, Color Set 0 (green, yellow, blue, red)
     Mode_1C_Set1    = %10001001,   //  64 x 64,  4-color, Color Set 1 (buff/white, cyan, magenta, orange)
     Mode_1R_Set0    = %10010001,   // 128 x 64,  2-color, Color Set 0 (green, black)
@@ -83,9 +62,6 @@ struct Screen
     {
         byte avModeBits;
 
-        // Set the display mode.
-        IOPorts.AVControl = a;
-
         // Update the current display mode.
         CurrentDisplayMode = a;
 
@@ -96,38 +72,38 @@ struct Screen
         // Bits 7-3 of the mode setting contain the actual mode bits.
         a &= %11111000;
         avModeBits = a;
-        a = IOPorts.AVControl & %00000111;
+        a = Pia1.PortB & %00000111;
         a |= avModeBits;
-        IOPorts.AVControl = a;
+        Pia1.PortB = a;
 
         // Program the SAM V0/V1/V2 registers to map the necessary amount of memory for use by the VDG.
         // Bits 2-0 of the mode setting contain the SAM programming bits.
-        if (cc.zero(b & %0000001)) IOPorts.ClearSAM_V0 = a; else IOPorts.SetSAM_V0 = a;
-        if (cc.zero(b & %0000010)) IOPorts.ClearSAM_V1 = a; else IOPorts.SetSAM_V1 = a;
-        if (cc.zero(b & %0000100)) IOPorts.ClearSAM_V2 = a; else IOPorts.SetSAM_V2 = a;
+        if (cc.zero(b & %0000001)) Sam.ClearV0 = a; else Sam.SetV0 = a;
+        if (cc.zero(b & %0000010)) Sam.ClearV1 = a; else Sam.SetV1 = a;
+        if (cc.zero(b & %0000100)) Sam.ClearV2 = a; else Sam.SetV2 = a;
 
-        // If this is SG8:
+        // If this is SG8, make the necessary CoCo 3 adjustment.
         if (b == DisplayMode.Mode_AlphaSG8)
         {
             // Set the CoCo 3's vertical scroll register to 8 to enable SG8.
-            [byte ptr $FF9C] = a = 8;
+            Gime.VerticalScroll = a = 8;
         }
         else
         {
             // Else disable that SG8 adjustment.
-            [byte ptr $FF9C] = a = 0;
+            Gime.VerticalScroll = a = 0;
         }
     }
 
     private static proc UpdateSG4RowAddressTable()
     {
         // Update the SG4 row address table based on the current display buffer address.
-        x --> SG4Data.RowAddress;
+        using x --> SG4Data.RowAddress;
         for (a = 0; a < 2; a++)
         {
             for (b = 0; b < 16; b++) preserve(a,b)
             {
-                [x+++] = a = a + DisplayBufferAddress.hi;
+                [x++].hi = a = a + DisplayBufferAddress.hi;
             }
         }
     }
@@ -135,12 +111,12 @@ struct Screen
     private static proc UpdateSG8RowAddressTable()
     {
         // Update the SG8 row address table based on the current display buffer address.
-        x --> SG8Data.RowAddress;
+        using x --> SG8Data.RowAddress;
         for (a = 0; a < 8; a++)
         {
             for (b = 0; b < 8; b++) preserve(a,b)
             {
-                [x+++] = a = a + DisplayBufferAddress.hi;
+                [x++].hi = a = a + DisplayBufferAddress.hi;
             }
         }
     }
@@ -160,10 +136,13 @@ struct Screen
         a >>= 1;
 
         // Program the display buffer starting address based on the high-order bits of the address.
-        if (a & %00000001) IOPorts.SetSAMVidOffset_0200 = a; else IOPorts.ClearSAMVidOffset_0200 = a;
-        if (a & %00000010) IOPorts.SetSAMVidOffset_0400 = a; else IOPorts.ClearSAMVidOffset_0400 = a;
-        if (a & %00000100) IOPorts.SetSAMVidOffset_0800 = a; else IOPorts.ClearSAMVidOffset_0800 = a;
-        if (a & %00001000) IOPorts.SetSAMVidOffset_1000 = a; else IOPorts.ClearSAMVidOffset_1000 = a;
+        if (a & %00000001) Sam.SetF0 = a; else Sam.ClearF0 = a;
+        if (a & %00000010) Sam.SetF1 = a; else Sam.ClearF1 = a;
+        if (a & %00000100) Sam.SetF2 = a; else Sam.ClearF2 = a;
+        if (a & %00001000) Sam.SetF3 = a; else Sam.ClearF3 = a;
+        if (a & %00010000) Sam.SetF4 = a; else Sam.ClearF4 = a;
+        if (a & %00100000) Sam.SetF5 = a; else Sam.ClearF5 = a;
+        if (a & %01000000) Sam.SetF6 = a; else Sam.ClearF6 = a;
 
         // Update the SG4 and SG8 pixel address tables.
         UpdateSG4RowAddressTable();

@@ -10,4 +10,5 @@
       <File Path="../Documentation/How-to-Use.md" />
   </Folder>
   <Project Path="ReverseText/ReverseText.vcxproj" />
+  <Project Path="SGDraw/SGDraw.vcxproj" />
 </Solution>

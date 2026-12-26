@@ -112,7 +112,6 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <None Include="Makefile" />
-    <None Include="src\ScreenIO.sal" />
     <None Include="src\ReverseText.sal" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
